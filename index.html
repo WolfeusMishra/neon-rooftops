@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101124">
+<meta name="author" content="Wolfeus LakeHouse">
+<title>Neon Rooftops | Wolfeus LakeHouse</title>
+<style>
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse, #25234e, #080a1b 78%);
+  color: #f1edff;
+  font: bold 14px monospace;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+main {
+  position: relative;
+  width: min(100vw, 66.666vh, 640px);
+  width: min(100vw, 66.666dvh, 640px);
+  aspect-ratio: 2/3;
+  container-type: inline-size;
+  touch-action: none;
+  box-shadow: 0 0 0 1px #464778, 0 10px 70px #0009;
+}
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated }
+button {
+  font: inherit;
+  font-size: 4.6cqw;
+  border: 1px solid #595788;
+  border-radius: 4px;
+  background: #222345;
+  color: #eeeaff;
+  cursor: pointer;
+  touch-action: none;
+}
+button:hover, button:focus-visible { outline: 2px solid white; outline-offset: 2px }
+#pause { position: absolute; right: 5%; top: 3%; width: 12%; height: 7% }
+
+
+
+
+#menu { position: absolute; top: 64%; width: 100%; text-align: center; font-size: 3.5cqw }
+#play {
+  display: block;
+  width: 58%;
+  padding: 3.4% 0;
+  margin: 0 auto 6%;
+  border: 0;
+  font-size: 5.4cqw;
+  color: #101225;
+  background: #62f6dc;
+  box-shadow: 0 1.2cqw #287994, 0 2cqw #090a1b;
+}
+#hint { font-size: 3.1cqw; color: #b9b2df; margin-top: 2% }
+footer { position: absolute; bottom: 4%; width: 100%; text-align: center; font-size: 3cqw; letter-spacing: .1em; color: #aba6d2 }
+footer a { color: #edf3ff; display: inline-block; padding: .65em .35em; margin: -.65em -.35em; text-underline-offset: .22em; touch-action: manipulation }
+footer a:hover, footer a:focus-visible { color: #ffda61 }
+</style>
+</head>
+<body>
+<main>
+  <canvas width="360" height="540" aria-label="Neon Rooftops. Run across a neon city skyline, jumping gaps and sliding under signs."></canvas>
+  <button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+  <section id="menu">
+    <button id="play">▶ PLAY</button>
+    <div>↑ JUMP · ↓ SLIDE OR SWIPE</div>
+    <div id="hint">COLLECT TOKENS · P TO PAUSE</div>
+  </section>
+  <footer><a href="https://wolfeusmishra.github.io/apps/#games">← ALL GAMES</a> · WOLFEUS LAKEHOUSE</footer>
+</main>
+<script type="module">
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const menu = document.querySelector('#menu')
+const pauseButton = document.querySelector('#pause')
+const playButton = document.querySelector('#play')
+const footer = document.querySelector('footer')
+const white = '#fff7df', gold = '#ffcf62', mint = '#63ffcc', blue = '#69dfff', pink = '#ff5489'
+const clamp = (x,min,max)=>Math.max(min,Math.min(max,x))
+const keys = new Set(), touches = new Map()
+const recordKey = 'neon-rooftops.best'
+let best = 0
+try { best = Number(localStorage.getItem(recordKey)) || 0 } catch {}
+let mode = 'title', score = 0, clock = 0
+function setMode(next) {
+  mode = next
+  keys.clear()
+  touches.clear()
+  menu.hidden = footer.hidden = mode==='play'
+  pauseButton.hidden = mode!=='play'
+  playButton.textContent = mode==='paused' ? '▶ RESUME' : mode==='over' ? '▶ RETRY' : '▶ PLAY'
+}
+function start() {
+  if (mode==='play') return
+  if (mode!=='paused') {
+    score = clock = 0
+    reset()
+  }
+  setMode('play')
+}
+function pause() {
+  if (mode==='play') setMode('paused')
+}
+playButton.onclick = start
+pauseButton.onclick = pause
+window.addEventListener('blur',pause)
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) pause() })
+window.addEventListener('keydown',event=>{
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (!['arrowleft','arrowright','arrowdown','arrowup','a','d','s','w','enter',' ','p','escape'].includes(key)) return
+  event.preventDefault()
+  if (event.repeat) return
+  if (key==='p' || key==='escape') {
+    if (mode==='paused') start()
+    else pause()
+  } else if (mode!=='play' && (key==='enter' || key===' ')) start()
+  else if (mode==='play') {
+    keys.add(key)
+    command(key)
+  }
+})
+window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()))
+function position(event) {
+  const box = canvas.getBoundingClientRect()
+  return {x:(event.clientX-box.left)*360/box.width,y:(event.clientY-box.top)*540/box.height}
+}
+canvas.onpointerdown = event=>{
+  if (mode!=='play' || touches.size) return
+  canvas.setPointerCapture(event.pointerId)
+  const pos = position(event)
+  touches.set(event.pointerId,pos)
+  pointer('down',pos,pos)
+}
+canvas.onpointermove = event=>{
+  const origin = touches.get(event.pointerId)
+  if (origin) pointer('move',position(event),origin)
+}
+canvas.onpointerup = event=>{
+  const origin = touches.get(event.pointerId)
+  if (origin) pointer('up',position(event),origin)
+  touches.delete(event.pointerId)
+}
+canvas.onlostpointercapture = event=>touches.delete(event.pointerId)
+function award(points) {
+  score += points
+  if (score>best) {
+    best = score
+    try { localStorage.setItem(recordKey,String(best)) } catch {}
+  }
+}
+function rect(x,y,w,h,color) {
+  ctx.fillStyle = color
+  ctx.fillRect(Math.round(x),Math.round(y),w,h)
+}
+function label(value,x,y,size,color=white) {
+  ctx.fillStyle = color
+  ctx.textAlign = 'center'
+  ctx.font = 'bold '+size+'px monospace'
+  ctx.fillText(value,x,y)
+}
+const letters = {
+  A:[14,17,17,31,17,17,17],B:[30,17,17,30,17,17,30],D:[30,17,17,17,17,17,30],
+  E:[31,16,16,30,16,16,31],F:[31,16,16,30,16,16,16],H:[17,17,17,31,17,17,17],
+  L:[16,16,16,16,16,16,31],M:[17,27,21,21,17,17,17],N:[17,25,25,21,19,19,17],
+  O:[14,17,17,17,17,17,14],P:[30,17,17,30,16,16,16],R:[30,17,17,30,20,18,17],
+  S:[31,16,16,31,1,1,31],T:[31,4,4,4,4,4,4],U:[17,17,17,17,17,17,14],
+  Z:[31,1,2,4,8,16,31]
+}
+function logo() {
+  document.title.split(' | ')[0].toUpperCase().split(' ').forEach((word,index)=>{
+    const scale = Math.min(9,Math.floor(320/(word.length*6-1)))
+    const left = (360-(word.length*6-1)*scale)/2
+    const y = index ? 131 : 55
+    for (const depth of [6,3,0]) {
+      for (let i=0;i<word.length;i++) {
+        letters[word[i]].forEach((bits,row)=>{
+          const color = depth===6 ? '#39235c' : depth===3 ? '#7750a0' : row<2 ? white : index ? gold : mint
+          for (let col=0;col<5;col++) {
+            if (bits & (16>>col)) rect(left+(i*6+col)*scale+6-row,y+row*scale+depth,scale,scale,color)
+          }
+        })
+      }
+    }
+  })
+}
+const runnerX = 75, floorY = 365
+let y,vy,slide,grounded,run,roofs,items,speed,buffer,grace
+function reset() {
+  run = vy = slide = buffer = 0
+  grace = .1
+  y = floorY
+  grounded = true
+  speed = 150
+  roofs = [{x:0,w:430}]
+  items = [{x:210,type:'coin',y:335},{x:295,type:'gate'}]
+  extend()
+}
+function extend() {
+  while (roofs.at(-1).x+roofs.at(-1).w<620) {
+    const last = roofs.at(-1)
+    const gap = 48+Math.random()*Math.min(51,18+run/600)
+    const x = last.x+last.w+gap
+    const w = 410+Math.random()*85
+    roofs.push({x,w})
+    const gate = Math.random()<.52
+    items.push({x:x+w*.56,type:gate ? 'gate' : 'crate'})
+    for (let j=0;j<3;j++) items.push({x:x-18-j*22,type:'coin',y:floorY-65-j*10})
+  }
+}
+function command(key) {
+  if (['arrowup','w',' '].includes(key)) buffer = .12
+  if (['arrowdown','s'].includes(key) && grounded) slide = .64
+}
+function pointer(type,pos,origin) {
+  if (type==='up') command(pos.y-origin.y>20 ? 'arrowdown' : 'arrowup')
+}
+function update(dt) {
+  speed = Math.min(265,150+run/140)
+  run += speed*dt
+  if (Math.floor(run/20)>Math.floor((run-speed*dt)/20)) award(1)
+  for (const r of roofs) r.x -= speed*dt
+  roofs = roofs.filter(r=>r.x+r.w>0)
+  extend()
+  slide = Math.max(0,slide-dt)
+  grace -= dt
+  if (buffer>0 && (grounded || grace>0)) {
+    vy = -480
+    grounded = false
+    slide = grace = buffer = 0
+  }
+  buffer -= dt
+  const old = y
+  vy += 1130*dt
+  y += vy*dt
+  const onRoof = roofs.some(r=>runnerX>=r.x-5 && runnerX<=r.x+r.w+5)
+  grounded = onRoof && old<=floorY && y>=floorY
+  if (grounded) {
+    y = floorY
+    vy = 0
+    grace = .08
+  }
+  const height = slide>0 ? 16 : 32
+  for (const item of items) {
+    item.x -= speed*dt
+    if (item.type==='coin') {
+      if (Math.abs(item.x-runnerX)<17 && item.y>y-height-8 && item.y<y+8) {
+        award(10)
+        item.x = -50
+      }
+    } else if (Math.abs(item.x-runnerX)<21) {
+      const hit = item.type==='gate' ? y-height<floorY-22 && y>floorY-49 : y>floorY-28
+      if (hit) return setMode('over')
+    }
+  }
+  items = items.filter(item=>item.x>-30)
+  if (y>555) setMode('over')
+}
+const dusk = ctx.createLinearGradient(0,0,0,540)
+dusk.addColorStop(0,'#0a0c2a')
+dusk.addColorStop(.5,'#51236e')
+dusk.addColorStop(1,'#ed547b')
+function background() {
+  rect(0,0,360,540,dusk)
+  const scroll = mode==='title' ? clock*5 : run
+  for (let i=0;i<55;i++) rect((i*149)%360,40+(i*37)%210,2,2,'#fed5ff88')
+  for (let k=0;k<2;k++) {
+    for (let i=0;i<10;i++) {
+      const x = i*50-((scroll*(k+1)*.13)%50)
+      const h = 195+(i*79+k*67)%115-k*60
+      rect(x,540-h,48,h,k ? '#151439' : '#322259')
+      for (let j=0;j<5;j++) rect(x+6+j*8,550-h,4,14,j%2 ? '#e958b4' : '#597aca')
+    }
+  }
+}
+function runner(x,y,crouch,s) {
+  const leg = Math.floor(clock*12)%2
+  if (crouch) {
+    rect(x-9,y-11,20,9,mint)
+    rect(x+5,y-15,10,10,white)
+    rect(x-13,y-4,17,4,pink)
+    return
+  }
+  rect(x-5*s,y-16*s,10*s,7*s,white)
+  rect(x-2*s,y-14*s,7*s,3*s,'#292044')
+  rect(x-1*s,y-14*s,4*s,1*s,blue)
+  rect(x-4*s,y-9*s,8*s,6*s,mint)
+  rect(x-9*s,y-9*s,13*s,2*s,pink)
+  rect(x-12*s,y-7*s,5*s,2*s,pink)
+  rect(x-4*s,y-3*s,3*s,3*s,leg ? white : blue)
+  rect(x+1*s,y-3*s,3*s,3*s,leg ? blue : white)
+}
+function token(x,y) {
+  rect(x-6,y-8,12,16,gold)
+  rect(x-8,y-5,16,10,gold)
+  rect(x-2,y-5,4,10,'#d17a38')
+}
+function cover() {
+  rect(0,316,224,8,mint)
+  rect(270,316,90,8,mint)
+  runner(176,295-Math.sin(clock*3)*9,false,4)
+  token(234,253)
+  token(264,268)
+}
+function game() {
+  for (const r of roofs) {
+    rect(r.x,floorY,r.w,175,'#10122b')
+    rect(r.x,floorY,r.w,5,mint)
+    rect(r.x,floorY+9,r.w,2,'#436384')
+    for (let i=0;i<r.w-30;i+=34) rect(r.x+i+10,397,18,28,'#343267')
+  }
+  for (const item of items) {
+    const x = item.x
+    if (item.type==='coin') token(x,item.y)
+    else if (item.type==='gate') {
+      rect(x-14,floorY-54,28,32,pink)
+      label('↓',x,floorY-31,20)
+    } else {
+      rect(x-14,floorY-28,28,28,'#8c498c')
+      rect(x-14,floorY-28,28,4,gold)
+      label('↑',x,floorY-6,19)
+    }
+  }
+  runner(runnerX,y,slide>0,2)
+  hud(Math.floor(run/20)+' M')
+  label('↑ JUMP   ·   ↓ SLIDE',180,503,14,white)
+}
+function hud(detail) {
+  rect(0,0,360,54,'#0b1028')
+  label(String(score).padStart(6,'0'),64,35,20)
+  label(detail,199,33,14,blue)
+}
+function render() {
+  background()
+  if (mode==='title') {
+    label('BEST   '+best,180,34,14,blue)
+    logo()
+    cover()
+  } else if (mode==='play') game()
+  else {
+    rect(0,0,360,540,'#0d1028cc')
+    label(mode==='paused' ? 'PAUSED' : 'GAME OVER',180,147,32,mode==='paused' ? mint : pink)
+    label('SCORE    '+score,180,214,19)
+    label('BEST     '+best,180,252,19,gold)
+  }
+}
+let last = performance.now()
+function frame(now) {
+  let dt = clamp((now-last)/1000,0,.1)
+  last = now
+  if (mode==='title') clock += dt
+  while (mode==='play' && dt>0) {
+    const step = Math.min(dt,1/120)
+    clock += step
+    update(step)
+    dt -= step
+  }
+  render()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>
